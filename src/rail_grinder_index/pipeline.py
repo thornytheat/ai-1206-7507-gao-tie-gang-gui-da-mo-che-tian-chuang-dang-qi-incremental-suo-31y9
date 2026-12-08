@@ -8,6 +8,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .backfill_dispatch_planner.contracts import BackfillRequest
+from .backfill_dispatch_planner.service import BackfillDispatchPlannerService, plan_to_dict
 from .catenary_revoker.contracts import UtcHalfOpenWindow
 from .catenary_revoker.service import CatenaryRevokerService
 from .corridor_wal_db import CorridorWalDB
@@ -104,6 +106,7 @@ class RailGrinderPipeline:
             revoker_service=self.revoker,
             policy_dict=self.policy_dict,
         )
+        self.backfill_planner = BackfillDispatchPlannerService(revoker_service=self.revoker)
         self.eval_harness = GrinderEvalHarnessService()
 
         resolved_seed_path = Path(seed_path) if seed_path else root / "configs" / "skylight_seed.json"
@@ -333,6 +336,46 @@ class RailGrinderPipeline:
             },
         )
         return asdict(res)
+
+    def plan_backfill(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Adjudicate a backfill dispatch order for the on-duty grinder car.
+
+        The decision is always made against the *current* slot snapshot and live
+        catenary tombstones, so concurrent schedule-version reschedules cannot
+        leak stale windows into the dispatch order.
+        """
+        request = BackfillRequest.from_dict(payload)
+        snapshot = self.index_service.all_slots_snapshot()
+        state = self.wal_db.current_generation()
+        plan = self.backfill_planner.plan_backfill(
+            request,
+            snapshot,
+            active_gen_id=state.active_gen_id,
+            gen_version=state.gen_version,
+            config_hash=state.config_digest,
+        )
+        # Retries must not create a second effective order; only genuinely new
+        # adjudications extend the audit chain.
+        if not plan.idempotent_replay:
+            self.audit_store.record_event(
+                event_kind="BACKFILL_DISPATCH",
+                gen_id=state.active_gen_id,
+                config_hash=state.config_digest,
+                detail={
+                    "request_id": plan.request_id,
+                    "outage_order_id": plan.outage_order_id,
+                    "vehicle_id": plan.vehicle_id,
+                    "plan_digest": plan.plan_digest,
+                    "retained_slot_ids": list(plan.retained_slot_ids),
+                    "refill_slot_ids": list(plan.refill_slot_ids),
+                    "re_prepare_slot_ids": list(plan.re_prepare_slot_ids),
+                    "blocked_reschedule_slot_ids": list(plan.blocked_reschedule_slot_ids),
+                    "revoked_slot_ids": list(plan.revoked_slot_ids),
+                    "total_grind_passes": plan.total_grind_passes,
+                    "status_code": plan.status_code,
+                },
+            )
+        return plan_to_dict(plan)
 
     def switch_generation(
         self,

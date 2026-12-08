@@ -23,6 +23,7 @@ ROUTE_MANIFEST = (
     {"method": "POST", "path": "/api/corridor/search", "summary": "Multi-signal RRF + batch-invariant search"},
     {"method": "POST", "path": "/api/catenary/revoke", "summary": "Apply half-open catenary outage tombstone"},
     {"method": "POST", "path": "/api/catenary/restore", "summary": "Restore revoked catenary state"},
+    {"method": "POST", "path": "/api/backfill/plan", "summary": "Adjudicate a grinder backfill dispatch order"},
     {"method": "POST", "path": "/api/generation/switch", "summary": "Switch active generation via WAL lock"},
     {"method": "POST", "path": "/api/generation/rollback", "summary": "Rollback generation and invalidate caches"},
     {"method": "POST", "path": "/api/audit/export", "summary": "Atomic fsync+replace JSON audit export"},
@@ -138,6 +139,14 @@ class GrinderRequestHandler(BaseHTTPRequestHandler):
                     res = self.server.pipeline.restore_catenary(
                         order_id=str(order_id) if order_id else None
                     )
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                if path == "/api/backfill/plan":
+                    for req_key in ("request_id", "outage_order_id", "shift_start_utc", "shift_end_utc"):
+                        if not str(payload.get(req_key, "")).strip():
+                            raise ValueError(f"Missing required field: {req_key}")
+                    res = self.server.pipeline.plan_backfill(payload)
                     self._send_json(HTTPStatus.OK, res)
                     return
 

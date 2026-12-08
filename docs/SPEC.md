@@ -79,3 +79,38 @@ $$p_i = \frac{\exp\left((z_i - m^*)/T\right)}{\sum_{j=1}^{m} \exp\left((z_j - m^
 | `EMPTY_PREDICTIONS` | `grinder_eval_harness` | 评测查询预测天窗列表为空 |
 | `ALL_NEGATIVE_BUCKET` | `grinder_eval_harness` | 预测列表与相关集交集为空（全负命中） |
 | `DEGRADED_UNWRITABLE_PATH` | `corridor_wal_db` / `track_audit_store` | SQLite 或审计导出父路径不可写，已降级至内存模式 |
+| `IDEMPOTENT_REPLAY` | `backfill_dispatch_planner` | 同一 `request_id` 或同一停电令的补位请求重试，回放已提交补位单且不新增生效单据 |
+| `NO_FILLABLE_SLOT` | `backfill_dispatch_planner` | 剔除撤排/越班/不匹配窗后，当晚班次不存在任何可排入的天窗 |
+| `RESCHEDULE_NOT_FOUND` | `backfill_dispatch_planner` | 换版改期指向的天窗在最新档期快照中已不存在，禁止按旧窗派车 |
+| `VERSION_WINDOW_RESCHEDULED` | `backfill_dispatch_planner` | 天窗随档期换版迁移到新半开窗，仅新窗具备派车资格 |
+| `WEIGHTED_INTERVAL_WORKLOAD_OPTIMAL` | `backfill_dispatch_planner` | 加权区间调度选中的最大总打磨遍数无冲突补位组合 |
+| `LOWER_WORKLOAD_ALTERNATIVE` | `backfill_dispatch_planner` | 候选天窗未进入最大作业量组合而被舍弃 |
+
+## 4. 补位派车裁定规格（`backfill_dispatch_planner`）
+
+### 4.1 输入契约 `BackfillRequest`
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `request_id` | `str` | 非空，幂等键 | 同一键的重复调用只回放已提交补位单 |
+| `outage_order_id` | `str` | 非空 | 触发补位的接触网停电令号；同令号跨 `request_id` 重试同样幂等 |
+| `shift_start_utc` / `shift_end_utc` | `str` | 合法半开 UTC 窗，`start < end` | 当晚打磨车可作业班次边界 |
+| `required_rail_profile` | `str` | 可空，限 `60kg`/`75kg` | 补位候选轨型过滤 |
+| `required_stone_count` | `int` | 可空，限 `24`/`48`/`96` | 补位候选磨石数过滤 |
+| `crew_arrangements` | `list` | 元素含 `slot_id`、`confirmed`、`crew_team` | 已与工班确认的安排；仅 `confirmed=true` 强制保留 |
+| `reschedules` | `list` | 元素含 `slot_id` 与新半开窗 | 档期换版产生的天窗改期记录 |
+
+### 4.2 裁定流程（按序执行）
+
+1. **幂等闸门**：命中 `request_id` 或同 `outage_order_id` 的已提交计划时，原样回放并置 `idempotent_replay=true`，不写审计、不新增生效单据。
+2. **换版叠加**：以最新档期快照为唯一事实源应用 `reschedules`；改期天窗以新窗参与后续全部判定，快照中不存在的改期目标记入 `blocked_reschedule_slot_ids`（原因码 `RESCHEDULE_NOT_FOUND`）。
+3. **确认安排裁定**：逐项检查工班确认安排，命中活墓碑（改期项用新窗重新做半开重叠判定）、超出班次边界或与已保留安排冲突者，进入 `displaced_slot_ids` 与 `re_prepare_slot_ids`；未变者进入 `retained_slot_ids` 并锁定其占用区间。
+4. **补位候选池**：排除已保留/已 displaced/已阻断项，再剔除全部当前撤排窗、越班窗与轨型磨石不匹配窗，以及与保留安排半开重叠的窗。
+5. **加权区间调度**：候选窗按结束时刻排序，以 `grind_passes` 为权重做带前驱的动态规划，求得总打磨遍数最大的两两不相交组合；同权按平均 `base_priority`、入选数量、`slot_id` 字典序确定性破并。
+6. **班次拼装**：保留安排与补位窗按开始时刻排序编号输出 `planned_entries`，并计算 `plan_digest = SHA-256(规范化计划体)[:20]`。
+
+### 4.3 不变式
+
+- 任一 `planned_entries[i]` 均满足 `shift_start <= window_start < window_end <= shift_end`，且对 `i < j` 有 `window_end_i <= window_start_j`。
+- 同一 `outage_order_id` 下 `effective_order_count` 不随重试次数增长。
+- `re_prepare_slot_ids ⊆ displaced_slot_ids`，且未变化的确认安排不会出现在两者中。

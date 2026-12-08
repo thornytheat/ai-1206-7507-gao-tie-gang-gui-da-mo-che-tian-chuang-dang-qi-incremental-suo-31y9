@@ -49,6 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to evaluation query JSON file (defaults to sample_data/corridor_eval_queries.json)",
     )
     p_eval.add_argument("--k", type=int, default=3, help="Cutoff k for NDCG@k / Recall@k")
+
+    p_backfill = sub.add_parser("backfill", help="Adjudicate a grinder backfill dispatch order")
+    p_backfill.add_argument(
+        "--request-file",
+        required=True,
+        help="Path to a backfill request JSON file",
+    )
     return parser
 
 
@@ -114,6 +121,11 @@ def dispatch_cli(argv: Sequence[str] | None = None) -> tuple[int, dict]:
             queries = data["queries"] if isinstance(data, dict) else data
             k_val = int(args.k if args.k else (data.get("k", 3) if isinstance(data, dict) else 3))
             return 0, pipeline.run_eval(queries, k=k_val)
+        if args.command == "backfill":
+            payload = load_json_file(Path(args.request_file))
+            if not isinstance(payload, dict):
+                raise ValueError("backfill request JSON must be an object")
+            return 0, pipeline.plan_backfill(payload)
         return 1, {"error": f"Unknown command: {args.command}"}
     except Exception as exc:
         return 1, {"error": str(exc), "status_code": "CLI_ERROR"}

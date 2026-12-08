@@ -13,6 +13,7 @@
 | `grinder_delta_ingestor` | 增量摄取、并查集别名折叠与异常拦截 | `POST /api/deltas/ingest` / `CLI demo` | `src/rail_grinder_index/grinder_delta_ingestor/service.py` | `tests/test_grinder_delta_ingestor.py` |
 | `km_corridor_inv_idx` | 轨型/磨石/隧道倒排段索引与原子合并 | `KmCorridorIndexService.search_segments` | `src/rail_grinder_index/km_corridor_inv_idx/service.py` | `tests/test_km_corridor_inv_idx.py` |
 | `catenary_revoker` | 接触网半开时间窗撤排墓碑与回滚恢复 | `POST /api/catenary/revoke` / `/restore` | `src/rail_grinder_index/catenary_revoker/service.py` | `tests/test_catenary_revoker.py` |
+| `backfill_dispatch_planner` | 撤排后当班打磨车补位派车裁定（换版改期、幂等重试、加权区间调度、工班备工） | `POST /api/backfill/plan` / `CLI backfill` | `src/rail_grinder_index/backfill_dispatch_planner/service.py` | `tests/test_backfill_dispatch_planner.py` |
 | `skylight_slot_retriever` | 倒排与稀疏曲线道岔特征 RRF+IPS 多路召回 | `POST /api/corridor/search` / `CLI search` | `src/rail_grinder_index/skylight_slot_retriever/service.py` | `tests/test_skylight_slot_retriever.py` |
 | `pass_yield_ranker` | 批不变性候选评分、平移 Softmax 与 OOD 拒识 | `PassYieldRankerService.score_batch` | `src/rail_grinder_index/pass_yield_ranker/service.py` | `tests/test_pass_yield_ranker.py` |
 | `grinder_gen_controller` | WAL 乐观锁世代切换、回滚与缓存失效广播 | `POST /api/generation/switch` / `CLI epoch` | `src/rail_grinder_index/grinder_gen_controller/service.py` | `tests/test_grinder_gen_controller.py` |
@@ -32,6 +33,10 @@
 | 世代切换或策略更改后缓存陈旧命中 | 旧缓存继续返回已失效天窗或旧策略评分 | `config_hash` 绑定全链路缓存键，切换后向三路下游同步广播失效并校验阶段 DAG 无环 | `src/rail_grinder_index/grinder_gen_controller/service.py` | `tests/test_grinder_gen_controller.py` |
 | 离线评测含空相关集/空预测/全负例查询 | 直接除法引发零除异常或负例准确度虚高 | 显式划分 `EMPTY_RELEVANT_SET`、`EMPTY_PREDICTIONS`、`ALL_NEGATIVE_BUCKET` 状态桶统计 | `src/rail_grinder_index/grinder_eval_harness/service.py` | `tests/test_grinder_eval_harness.py` |
 | 数据库或导出目标父路径被普通文件阻塞 | 抛出未捕获文件异常导致调度服务中断 | 探测不可写路径后切换内存 SQLite/内存 JSON 导出并返回显式降级状态码 | `src/rail_grinder_index/track_audit_store/service.py` | `tests/test_track_audit_store.py` |
+| 档期换版与补位并发，天窗已改期 | 补位单仍按旧时间派车，车组扑空停电区间 | 补位裁定只以最新档期快照为事实源，先叠加换版窗口再做任何派车判定；改期天窗用新窗与停电令重新做半开区间重叠校验，新窗不存在则记 `RESCHEDULE_NOT_FOUND` 阻断 | `src/rail_grinder_index/backfill_dispatch_planner/service.py` | `tests/test_backfill_dispatch_planner.py` |
+| 同一停电令补位请求超时重试 | 重试产生第二张生效补位单，重复派车 | 以 `request_id` 为幂等键、以停电令号为兜底索引，重复请求回放已提交计划并返回 `IDEMPOTENT_REPLAY`，不新增审计流水与生效单据 | `src/rail_grinder_index/backfill_dispatch_planner/service.py` | `tests/test_backfill_dispatch_planner.py` |
+| 高分天窗被撤排后仍占据调度位 | 挡住原本能补进班次的中低分天窗 | 加权区间调度前先按活墓碑剔除全部撤排窗，再在剩余无冲突候选上最大化总打磨遍数，撤排高分窗不参与选择故无法阻塞补位 | `src/rail_grinder_index/backfill_dispatch_planner/service.py` | `tests/test_backfill_dispatch_planner.py` |
+| 工班已确认安排在撤排/改期后失效 | 全部重新备工浪费产能，或全部保留导致车组错过补足作业量的天窗 | 仅对真正失效（撤排、越班、冲突、消失）的确认安排标记重新备工；未变安排零扰动保留，释放出的运力按最大作业量组合回填 | `src/rail_grinder_index/backfill_dispatch_planner/service.py` | `tests/test_backfill_dispatch_planner.py` |
 
 ## 4. 核心一致性与工程不变式
 
@@ -39,6 +44,8 @@
 - **天窗不重不漏守恒**：接触网半开区间 `[start, end)` 撤排仅命中严格相交天窗，相邻档期集合与被撤排集合构成互斥划分；回滚后生效集合与撤排前快照完全一致。
 - **批不变性与数值容限**：在任意 `is_pad` 补齐长度下，`batch=1` 与 `batch=8` 输出概率和自由能逐项最大偏差 `< 1e-9`；`±500` 极端对数分与 50 位 `Decimal` 参考值最大误差 `< 1e-6`。
 - **哈希链防篡改与原子导出**：审计流水每条记录的 `entry_sha256` 绑定前驱 `prev_sha256`、`gen_id` 与 `config_digest`；导出文件通过临时文件写入、`os.fsync` 落盘后 `os.replace` 原子替换。
+- **补位派车可执行性**：补位单内所有班次窗口完全包含于当晚班次半开区间 `[shift_start, shift_end]`，且任意两窗满足半开不相交（首尾相接允许）；同一停电令在任意重试次数下至多对应一张生效补位单；改期天窗只按新版窗口派车。
+- **备工最小扰动与作业量最大化**：裁定结果中 `re_prepare_slot_ids` 仅包含状态实际发生变化的工班确认安排，未变安排全部保留；补位候选在该约束下由加权区间调度求得总打磨遍数最大的无冲突组合。
 
 ## 5. 当前范围与运行边界
 

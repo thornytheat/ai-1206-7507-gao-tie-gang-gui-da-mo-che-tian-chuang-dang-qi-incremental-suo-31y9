@@ -26,6 +26,7 @@ class PipelineCycleError(ValueError):
 DEFAULT_STAGE_DAG: dict[str, tuple[str, ...]] = {
     "grinder_delta_ingestor": (),
     "catenary_revoker": (),
+    "backfill_dispatch_planner": ("catenary_revoker", "grinder_delta_ingestor"),
     "km_corridor_inv_idx": ("grinder_delta_ingestor",),
     "skylight_slot_retriever": ("km_corridor_inv_idx", "catenary_revoker"),
     "pass_yield_ranker": ("skylight_slot_retriever",),
