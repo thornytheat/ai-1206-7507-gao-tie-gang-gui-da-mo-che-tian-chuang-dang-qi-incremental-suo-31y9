@@ -1,0 +1,20 @@
+services:
+  rail-grinder-index:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "20007:8000"
+    environment:
+      RAIL_GRINDER_HOST: "0.0.0.0"
+      RAIL_GRINDER_PORT: "8000"
+      RAIL_GRINDER_DB_PATH: "/app/data/corridor_state.sqlite"
+      RAIL_GRINDER_POLICY_PATH: "/app/configs/grinder_policy.json"
+      RAIL_GRINDER_SEED_PATH: "/app/configs/skylight_seed.json"
+      RAIL_GRINDER_AUDIT_EXPORT_PATH: "/app/data/audit_export.json"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 3s

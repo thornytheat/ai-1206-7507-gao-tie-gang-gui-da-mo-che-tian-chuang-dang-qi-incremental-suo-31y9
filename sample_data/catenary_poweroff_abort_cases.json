@@ -1,0 +1,38 @@
+{
+  "adjacent_slots": [
+    {
+      "slot_id": "ADJ-W1",
+      "corridor_code": "JH-HSR",
+      "window_start_utc": "2026-12-07T00:00:00Z",
+      "window_end_utc": "2026-12-07T02:00:00Z"
+    },
+    {
+      "slot_id": "ADJ-W2",
+      "corridor_code": "JH-HSR",
+      "window_start_utc": "2026-12-07T02:00:00Z",
+      "window_end_utc": "2026-12-07T04:00:00Z"
+    },
+    {
+      "slot_id": "ADJ-W3",
+      "corridor_code": "JH-HSR",
+      "window_start_utc": "2026-12-07T04:00:00Z",
+      "window_end_utc": "2026-12-07T06:00:00Z"
+    }
+  ],
+  "revocation_orders": [
+    {
+      "order_id": "CAT-REV-20261207-A",
+      "corridor_code": "JH-HSR",
+      "outage_start_utc": "2026-12-07T02:00:00Z",
+      "outage_end_utc": "2026-12-07T04:00:00Z",
+      "reason": "接触网分段绝缘器临时停电抢修"
+    },
+    {
+      "order_id": "CAT-REV-20261207-B",
+      "corridor_code": "JH-HSR",
+      "outage_start_utc": "2026-12-06T17:30:00Z",
+      "outage_end_utc": "2026-12-06T18:30:00Z",
+      "reason": "牵引变电所馈线保护定检"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "k": 3,
+  "queries": [
+    {
+      "query_id": "Q-CORRIDOR-HIT",
+      "predicted_ids": ["SL-JH-001", "SL-JH-002", "SL-JH-003"],
+      "relevant_ids": ["SL-JH-001", "SL-JH-003"]
+    },
+    {
+      "query_id": "Q-TUNNEL-HIT",
+      "predicted_ids": ["SL-JH-005", "SL-JH-004", "SL-JG-007"],
+      "relevant_ids": ["SL-JH-004"]
+    },
+    {
+      "query_id": "Q-EMPTY-REL",
+      "predicted_ids": ["SL-JH-001", "SL-JH-002"],
+      "relevant_ids": []
+    },
+    {
+      "query_id": "Q-EMPTY-PRED",
+      "predicted_ids": [],
+      "relevant_ids": ["SL-JH-004", "SL-JH-005"]
+    },
+    {
+      "query_id": "Q-ALL-NEGATIVE",
+      "predicted_ids": ["SL-JH-006", "SL-JJ-008", "SL-JH-002"],
+      "relevant_ids": ["SL-JH-004"]
+    }
+  ]
+}

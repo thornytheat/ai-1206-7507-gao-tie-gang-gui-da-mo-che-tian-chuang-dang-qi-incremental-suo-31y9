@@ -1,0 +1,43 @@
+{
+  "policy_version": "2026.12.01",
+  "corridor_bounds_km": {
+    "min_km": 0.0,
+    "max_km": 2400.0
+  },
+  "allowed_rail_profiles": ["60kg", "75kg"],
+  "allowed_stone_counts": [24, 48, 96],
+  "max_grind_passes": 12,
+  "km_bucket_size": 10.0,
+  "rrf_k": 60,
+  "rrf_weights": {
+    "corridor_inv": 0.62,
+    "curve_turnout_sparse": 0.38
+  },
+  "ips_gamma": 0.35,
+  "softmax_temperature": 1.25,
+  "ood_energy_threshold": -2.0,
+  "line_alias_pairs": [
+    ["JH-HSR", "京沪高铁"],
+    ["JH-HSR", "G101-LINE"],
+    ["JH-MAIN", "JH-HSR"],
+    ["JG-HSR", "京广高铁"],
+    ["JG-HSR", "BJ-GZ-LINE"],
+    ["JJ-IC", "京津城际"],
+    ["JJ-IC", "C201-LINE"]
+  ],
+  "station_alias_pairs": [
+    ["BJN", "北京南"],
+    ["BJN", "BJP-SOUTH"],
+    ["LFG", "廊坊"],
+    ["TJN", "天津南"],
+    ["CZX", "沧州西"],
+    ["DZD", "德州东"],
+    ["JNX", "济南西"],
+    ["TAQ", "泰安"],
+    ["QFD", "曲阜东"],
+    ["XZX", "徐州东"],
+    ["NJN", "南京南"],
+    ["SHH", "上海虹桥"],
+    ["SHH", "SHA-HQ"]
+  ]
+}
